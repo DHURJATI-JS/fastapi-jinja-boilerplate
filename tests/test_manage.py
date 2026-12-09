@@ -229,6 +229,7 @@ def test_init_env_creates_env_with_fresh_secrets(manage, project, capsys, monkey
 
 
 def test_init_env_url_encodes_special_characters_in_the_password(manage, project, monkeypatch):
+    monkeypatch.setattr(manage, "_port_free", lambda port: True)  # default ports, whatever runs locally
     password = "p@ss:w/rd%?&="
 
     def fake_token_urlsafe(nbytes: int) -> str:
