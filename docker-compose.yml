@@ -39,7 +39,7 @@ services:
 
   # Redis: cache (@cached) + rate-limit counters shared by all app workers.
   redis:
-    image: redis:7.4-alpine
+    image: redis:8.0-alpine
     restart: unless-stopped
     # Persist to the redisdata volume (an append-only log of every write, plus a snapshot
     # every 60 s when at least 1000 keys changed): cache and rate-limit counters survive
