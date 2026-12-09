@@ -1,0 +1,33 @@
+{#
+  Sign-up page - GET /auth/register (route "register_page" in app/routers/auth.py).
+  POST /auth/register (route "register") renders it again with status 400 when validation
+  fails; on success it logs the new user in and redirects to the dashboard.
+  Context from the route:
+    title       "Sign up"
+    email       the address to pre-fill after a failed attempt
+    errors      list of messages (invalid e-mail, passwords differ, too short, already taken...)
+    min_length  PASSWORD_MIN_LENGTH, shown in the hint and used as the minlength attribute
+#}
+{% extends "base.html" %}
+{# "errors as show_errors": the context also has a variable called `errors`. #}
+{% from "macros/forms.html" import field, errors as show_errors %}
+
+{% block content %}
+<section class="narrow card">
+  <h1>Create an account</h1>
+  {{ show_errors(errors) }}
+  <form method="post" action="{{ url_path('register') }}" class="stack">
+    {{ csrf_input() }}
+    {# autocomplete="new-password" lets password managers offer to generate and save one.
+       "max 72 bytes": bcrypt only uses the first 72 bytes, so longer passwords are rejected
+       (app/core/security.py). minlength is only checked by the browser; the route checks the
+       length again. `~` joins strings in Jinja. #}
+    {{ field("email", "E-mail", type="email", value=email, required=true, autocomplete="email") }}
+    {{ field("password", "Password", type="password", required=true, autocomplete="new-password",
+             hint="At least " ~ min_length ~ " characters (max 72 bytes).", attrs={"minlength": min_length}) }}
+    {{ field("password_confirm", "Repeat password", type="password", required=true, autocomplete="new-password") }}
+    <button type="submit" class="button">Sign up</button>
+  </form>
+  <p class="muted">Already registered? <a href="{{ url_path('login_page') }}">Log in</a>.</p>
+</section>
+{% endblock %}

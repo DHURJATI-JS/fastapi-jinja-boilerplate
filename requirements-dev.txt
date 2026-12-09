@@ -1,0 +1,10 @@
+# Tests and lint: pip install -r requirements-dev.txt (includes the runtime requirements).
+-r requirements.txt
+
+pytest>=9.2,<10
+pytest-asyncio>=1.5,<2
+fakeredis>=2.41,<3
+# The tests drive the app through httpx2 (ASGITransport / MockTransport) directly.
+httpx2>=2.18,<3
+# Lint rules change between ruff minor versions: CI uses the same range (.github/workflows/ci.yml).
+ruff>=0.17,<0.18

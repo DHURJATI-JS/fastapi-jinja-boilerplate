@@ -1,0 +1,56 @@
+# Project metadata plus the ruff and pytest settings. The app is not installed as a package:
+# its dependencies live in requirements*.txt (used by install.sh, the Dockerfile and CI).
+[project]
+name = "fastapi-jinja-boilerplate"
+version = "1.0.0"
+description = "FastAPI + Jinja2 boilerplate: secure by default, auto-wired, PostgreSQL/pgvector, Redis, ClamAV, EmbeddingGemma, OpenAI-compatible LLM gateway."
+readme = "README.md"
+# CI runs the unit tests on Python 3.11 to 3.14.
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+# The oldest supported Python: ruff never suggests syntax that 3.11 cannot run.
+target-version = "py311"
+# Generated migration files are not linted.
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+# E/W/F pycodestyle+pyflakes, I imports, B bugbear, UP pyupgrade, S bandit (security), SIM simplify,
+# RUF ruff-specific, ASYNC async pitfalls, BLE blind `except Exception`, SLF private member access.
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC", "BLE", "SLF"]
+ignore = [
+    "S101",      # assert is fine in tests and for type narrowing
+    "S311",      # random is not used for security
+    "B008",      # FastAPI Depends()/Form() in defaults
+    "ASYNC109",  # explicit `timeout=` parameters are part of our async APIs on purpose
+    "RUF001", "RUF002", "RUF003",  # unicode punctuation in docs/templates is intended
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may hard-code passwords and tokens (S105-S107), use private members (SLF001), catch
+# broad exceptions (BLE001) and skip the async rules (ASYNC).
+"tests/**" = ["S105", "S106", "S107", "SLF001", "BLE001", "ASYNC"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# pytest-asyncio: `async def` tests run without @pytest.mark.asyncio, and every test and
+# async fixture gets its own fresh event loop.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+# -ra: the summary at the end lists every test that did not pass, e.g. skips with their
+# reason ("set TEST_DATABASE_URL=...").
+addopts = "-ra"
+# Tests that need a real service carry one of these markers and are skipped unless the
+# variable is set. Run only those with e.g. pytest -m postgres
+markers = [
+    "postgres: needs PostgreSQL + pgvector (set TEST_DATABASE_URL)",
+    "redis: needs a Redis server (set TEST_REDIS_URL)",
+    "clamav: needs a running clamd (set TEST_CLAMAV=host:port)",
+    "model: downloads/loads a real embedding model (set TEST_EMBEDDING_MODEL)",
+]
+# Hide DeprecationWarnings raised inside slowapi: third-party code we cannot change.
+filterwarnings = [
+    "ignore::DeprecationWarning:slowapi.*",
+]

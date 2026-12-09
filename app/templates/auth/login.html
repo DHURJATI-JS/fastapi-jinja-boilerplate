@@ -1,0 +1,36 @@
+{#
+  Log-in page - GET /auth/login (route "login_page" in app/routers/auth.py). Visitors who are
+  already logged in are redirected instead. POST /auth/login (route "login") renders it again
+  with status 400 when the e-mail or password is wrong; on success it redirects to next_url
+  or the dashboard.
+  Context from the route:
+    title     "Log in"
+    next_url  where to go after logging in ("" = dashboard); already checked to be a
+              same-site path, so it cannot send the user to another site
+    email     the address to pre-fill after a failed attempt
+    errors    list of messages
+#}
+{% extends "base.html" %}
+{# "errors as show_errors": the context also has a variable called `errors`. #}
+{% from "macros/forms.html" import field, errors as show_errors %}
+
+{% block content %}
+<section class="narrow card">
+  <h1>Log in</h1>
+  {{ show_errors(errors) }}
+  <form method="post" action="{{ url_path('login') }}" class="stack">
+    {# Even the login form needs the CSRF token: without it another site could silently log a
+       visitor into an account the attacker controls ("login CSRF"). #}
+    {{ csrf_input() }}
+    {# The page the visitor originally asked for: a login-required page redirects here with
+       ?next=..., and the POST route checks the value again before redirecting to it. #}
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {# field() comes from macros/forms.html. The password field gets no value=, so a typed
+       password is never sent back to the browser in the page. #}
+    {{ field("email", "E-mail", type="email", value=email, required=true, autocomplete="email") }}
+    {{ field("password", "Password", type="password", required=true, autocomplete="current-password") }}
+    <button type="submit" class="button">Log in</button>
+  </form>
+  <p class="muted">No account yet? <a href="{{ url_path('register_page') }}">Sign up</a>.</p>
+</section>
+{% endblock %}

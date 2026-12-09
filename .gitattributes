@@ -1,0 +1,16 @@
+# Git decides which files are text and stores them with LF line endings in the repository.
+* text=auto
+
+# Shell scripts must keep LF (bash fails on CRLF); Windows scripts prefer CRLF.
+# The Makefile recipes and the Dockerfile's RUN lines are run by a Linux shell too.
+*.sh  text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Never change line endings in images or show them as text diffs.
+*.png binary
+*.jpg binary
+*.ico binary

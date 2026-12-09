@@ -1,0 +1,67 @@
+{#
+  Uploads - GET /uploads (route "uploads_page" in app/routers/uploads.py). Login required.
+  POST /uploads (route "upload_file") renders it again, with a 4xx/503 status and a message
+  in `errors`, when a file is rejected; on success it flashes a message and redirects here.
+  Context from the route:
+    title           "Uploads"
+    uploads         the user's 20 newest Upload rows
+    errors          list of messages for a rejected upload ([] otherwise)
+    allowed         allowed extensions without the dot (ALLOWED_UPLOAD_EXTENSIONS)
+    max_mb          the size limit as text, e.g. "25" (MAX_UPLOAD_SIZE_MB)
+    clamav_enabled  False when CLAMAV_ENABLED=false: files are then stored as "not-scanned"
+#}
+{% extends "base.html" %}
+{# "as show_errors": the context also has a variable called `errors` (see search.html). #}
+{% from "macros/forms.html" import errors as show_errors %}
+
+{% block content %}
+<section class="card">
+  <h1>Upload a file</h1>
+  <p class="muted">
+    Files are checked against an extension allowlist and their magic bytes, scanned by ClamAV
+    {% if not clamav_enabled %}<strong>(disabled)</strong>{% endif %} before being stored under a random name.
+    Max {{ max_mb }} MB · allowed: {{ allowed | join(", ") }}.
+  </p>
+  {{ show_errors(errors) }}
+  {# enctype="multipart/form-data" is needed to send a file; the CSRF token from csrf_input()
+     travels as an ordinary field in the same multipart body. accept= only filters the
+     browser's file picker: the server checks extension, magic bytes and size again and
+     (when ClamAV is enabled) scans the file before storing it under a random name. #}
+  <form method="post" action="{{ url_path('upload_file') }}" enctype="multipart/form-data" class="stack">
+    {{ csrf_input() }}
+    <label class="field">
+      <span class="field-label">File</span>
+      <input type="file" name="file" required accept="{% for ext in allowed %}.{{ ext }}{% if not loop.last %},{% endif %}{% endfor %}">
+    </label>
+    <button type="submit" class="button">Upload &amp; scan</button>
+  </form>
+</section>
+
+{% if uploads %}
+<section class="card">
+  <h2>Recent uploads</h2>
+  <table class="table">
+    <thead><tr><th>Name</th><th>Size</th><th>SHA-256</th><th>Scan</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+      {% for item in uploads %}
+        <tr>
+          <td><a href="{{ url_path('download_upload', upload_id=item.id) }}">{{ item.original_name }}</a></td>
+          <td>{{ (item.size_bytes / 1024) | round(1) }} KB</td>
+          <td><code title="{{ item.sha256 }}">{{ item.sha256[:12] }}…</code></td>
+          <td><span class="badge {{ 'badge-ok' if item.scan_result == 'clean' else 'badge-off' }}">{{ item.scan_result }}</span></td>
+          <td>
+            {# Deleting is a POST form with a CSRF token, not a link. data-confirm makes app.js ask
+               "Delete ...?" first: an inline onclick="return confirm(...)" would be blocked by the CSP. #}
+            <form method="post" action="{{ url_path('delete_upload', upload_id=item.id) }}" class="inline-form"
+                  data-confirm="Delete {{ item.original_name }}?">
+              {{ csrf_input() }}
+              <button type="submit" class="link-button">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

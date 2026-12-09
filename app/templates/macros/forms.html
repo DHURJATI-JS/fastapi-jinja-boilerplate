@@ -1,0 +1,36 @@
+{# Reusable form helpers: {% from "macros/forms.html" import field, errors %}
+   Not a page: no route renders this file, templates import the macros from it. The pages
+   import `errors` as `show_errors` because their context also has an `errors` list. #}
+
+{# field() - a labelled <input>, with an optional hint line under it.
+     name          the input's name, i.e. the form field the route reads
+     label         visible label text
+     type          input type: "text", "email", "password"...
+     value         pre-filled value (escaped like any other output); leave it empty for passwords
+     required      true adds the HTML required attribute (checked by the browser only)
+     autocomplete  hint for browsers/password managers: "email", "current-password", "new-password"...
+     hint          small help text shown under the input
+     attrs         extra attributes as a dict, e.g. {"minlength": 8}. The names must be fixed text
+                   written in a template, never user input: they are not validated.
+   The {%- ... %} tags remove the line breaks in front of them, so the <input> renders on one line. #}
+{% macro field(name, label, type="text", value="", required=false, autocomplete=none, hint=none, attrs={}) %}
+  <label class="field">
+    <span class="field-label">{{ label }}</span>
+    <input type="{{ type }}" name="{{ name }}" value="{{ value }}"
+           {%- if required %} required{% endif %}
+           {%- if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}
+           {%- for key, val in attrs.items() %} {{ key }}="{{ val }}"{% endfor %}>
+    {% if hint %}<span class="field-hint">{{ hint }}</span>{% endif %}
+  </label>
+{% endmacro %}
+
+{# errors() - a red alert box listing `items` (a list of strings); renders nothing for an
+   empty list. role="alert" makes screen readers announce it, and unlike the role="status"
+   flash messages, app.js does not fade it out. #}
+{% macro errors(items) %}
+  {% if items %}
+    <div class="flash flash-error" role="alert">
+      <ul class="plain">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+{% endmacro %}

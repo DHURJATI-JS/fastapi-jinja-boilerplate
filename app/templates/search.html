@@ -1,0 +1,61 @@
+{#
+  Semantic search - GET /search?q=... (route "search_page" in app/routers/search.py). Login
+  required; users only ever search their own documents.
+  Context from the route:
+    title           "Search"
+    query           the search text (?q=, trimmed); "" means no search yet
+    results         list of SearchHit: hit.document (a Document row) and hit.score (cosine
+                    similarity, 1.0 = same meaning), best first
+    errors          list of messages, e.g. the embedding backend is unreachable
+    embedding_info  {"backend", "model", "dim", "enabled"} of the configured embedder
+  The "Add a document" form posts to route "add_document" (POST /search/documents), which
+  flashes a message and redirects back here.
+#}
+{% extends "base.html" %}
+{# Imported under another name because the context also has a variable called `errors` (the
+   list of messages); with the same name, one would hide the other. #}
+{% from "macros/forms.html" import errors as show_errors %}
+
+{% block content %}
+<section class="card">
+  <h1>Semantic search</h1>
+  <p class="muted">Embeddings: <code>{{ embedding_info.backend }}</code> · <code>{{ embedding_info.model }}</code> ({{ embedding_info.dim }} dims) · storage: PostgreSQL + pgvector (HNSW, cosine).</p>
+  {# A GET form: searching changes nothing, so it needs no CSRF token (GET requests are never
+     CSRF-checked). The box shows exactly what was searched for (`query`); autoescaping makes
+     any < > " ' in it harmless. #}
+  <form method="get" action="{{ url_path('search_page') }}" class="row">
+    <input type="search" name="q" value="{{ query }}" placeholder="Ask something…" aria-label="Search query" maxlength="500">
+    <button type="submit" class="button">Search</button>
+  </form>
+  {{ show_errors(errors) }}
+  {% if query %}
+    <h2>Results for “{{ query }}”</h2>
+    {% if results %}
+      <ol class="results">
+        {% for hit in results %}
+          <li>
+            <strong>{{ hit.document.title }}</strong>
+            <span class="badge" title="cosine similarity">{{ "%.3f" | format(hit.score) }}</span>
+            <p>{{ hit.document.content | truncate(280) }}</p>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="muted">No documents yet - add some below.</p>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Add a document</h2>
+  <p class="muted">Documents are private: search only ever returns your own.</p>
+  {# POST form, so {{ csrf_input() }} is required. maxlength/required only help the user: the
+     route enforces the same limits again (Form(max_length=...)). #}
+  <form method="post" action="{{ url_path('add_document') }}" class="stack">
+    {{ csrf_input() }}
+    <label class="field"><span class="field-label">Title</span><input name="title" required maxlength="200"></label>
+    <label class="field"><span class="field-label">Content</span><textarea name="content" rows="5" required maxlength="20000"></textarea></label>
+    <button type="submit" class="button">Embed &amp; save</button>
+  </form>
+</section>
+{% endblock %}

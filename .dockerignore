@@ -1,0 +1,56 @@
+# Keep the image small and free of secrets / local data.
+# Unlike .gitignore, patterns are matched from the project root only: "__pycache__" would
+# exclude ./__pycache__ but not app/__pycache__, so patterns meant for every folder start
+# with "**/". "!" re-includes a file that an earlier line excluded.
+.git
+.github
+.venv
+venv
+# Secrets never go into the image: the container gets its settings from environment
+# variables (docker-compose.yml passes .env in at run time). The template may be copied.
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.cache
+# AI models kept in the project folder (see .gitignore): the container downloads its own copy
+# into the "hfcache" volume, so they would only bloat the build context and the image.
+# Folders: project root only ("**/models" would also drop app/models, the database models).
+models
+model_cache
+hf_cache
+.hf_cache
+huggingface
+saved_model
+**/*.safetensors
+**/*.gguf
+**/*.ggml
+**/*.onnx
+**/*.pt
+**/*.pth
+**/*.ckpt
+**/*.bin
+**/*.h5
+**/*.tflite
+# Local runtime data: private uploads and SQLite databases from your machine. In a container
+# these live on named volumes instead.
+storage
+**/*.db
+**/*.sqlite3
+tests
+.idea
+.vscode
+# development-only files
+# (Listing the Dockerfile here does not break the build: Docker still reads it. This only
+# keeps it out of the image.)
+Dockerfile
+docker-compose.yml
+install.bat
+install.sh
+run.bat
+run.sh
+Makefile
+scripts

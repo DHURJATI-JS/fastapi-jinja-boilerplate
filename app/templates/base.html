@@ -1,0 +1,101 @@
+{#
+  base.html - the layout every page extends with {% extends "base.html" %}. No route renders
+  it directly. It draws <head>, the navigation bar, the flash messages and the footer.
+
+  Blocks a child template can override:
+    title    text before " · <app name>" in the browser tab. Default: the `title` value
+             from the route's context, or "Home" when there is none.
+    head     extra tags at the end of <head>, e.g. a page-specific stylesheet.
+    content  the page itself, inside <main>, below the flash messages.
+    scripts  extra <script> tags after app.js. Each one needs nonce="{{ csp_nonce }}".
+
+  Uses only the defaults every template gets (app/core/templating.py): app_name, app_env,
+  static(), url_path(), has_route(), csrf_meta(), csrf_input(), csp_nonce, current_user and
+  get_flashed_messages(). `title` is optional.
+#}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# Lets the browser draw form controls and scrollbars dark too when app.css switches to dark colors. #}
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}{{ title | default("Home") }}{% endblock %} · {{ app_name }}</title>
+  {# CSRF token for fetch() calls - app.js sends it as a header automatically.
+     csrf_meta() writes <meta name="csrf-token"> (the token) and <meta name="csrf-header">
+     (the header name to send it in). HTML forms use {{ csrf_input() }} instead. #}
+  {{ csrf_meta() }}
+  {# static('css/app.css') -> /static/css/app.css?v=<hash of size + modification time>: the URL
+     changes whenever the file changes, so browsers never keep an outdated cached copy.
+     JS and CSS files are served minified automatically (app/core/minify.py). #}
+  <link rel="icon" href="{{ static('img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ static('css/app.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {# Lets keyboard and screen-reader users jump past the navigation; off-screen until focused (app.css). #}
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <nav class="container nav" aria-label="Main">
+      <a class="brand" href="{{ url_path('home') }}">
+        <img src="{{ static('img/favicon.svg') }}" alt="" width="22" height="22">
+        <span>{{ app_name }}</span>
+      </a>
+      {# has_route() hides links of routers that were removed/excluded (AUTOLOAD_EXCLUDE).
+         The names are the name="..." given to each route in app/routers/. Without the check the
+         link would still render, with an empty href, because url_path() returns "" for an unknown name. #}
+      <ul class="nav-links">
+        {% if has_route('search_page') %}<li><a href="{{ url_path('search_page') }}">Search</a></li>{% endif %}
+        {% if has_route('chat_page') %}<li><a href="{{ url_path('chat_page') }}">AI chat</a></li>{% endif %}
+        {% if has_route('uploads_page') %}<li><a href="{{ url_path('uploads_page') }}">Uploads</a></li>{% endif %}
+        {# current_user is {"id": ..., "email": ...} when logged in, None for visitors. #}
+        {% if current_user %}
+          {% if has_route('dashboard') %}<li><a href="{{ url_path('dashboard') }}">Dashboard</a></li>{% endif %}
+          {% if has_route('logout') %}
+          {# Logging out changes state, so it is a POST form rather than a link (any other site
+             could trigger a GET link, e.g. through an <img>). Every POST form needs
+             {{ csrf_input() }} - a hidden field with the CSRF token - or the server rejects
+             the request with 403. #}
+          <li>
+            <form method="post" action="{{ url_path('logout') }}" class="inline-form">
+              {{ csrf_input() }}
+              <button type="submit" class="link-button">Log out</button>
+            </form>
+          </li>
+          {% endif %}
+        {% elif has_route('login_page') %}
+          {# login_page and register_page live in the same router (auth.py): one check covers both. #}
+          <li><a href="{{ url_path('login_page') }}">Log in</a></li>
+          <li><a class="button button-small" href="{{ url_path('register_page') }}">Sign up</a></li>
+        {% endif %}
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main" class="container">
+    {# One-time messages a route queued with flash(request, "text", "success") before redirecting
+       (app/services/flash_messages.py). Reading them here removes them from the session.
+       category: info, success, warning or error. role="status" messages fade out (app.js). #}
+    {% for message in get_flashed_messages() %}
+      <div class="flash flash-{{ message.category }}" role="status">{{ message.message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>{{ app_name }} · {{ app_env }}</span>
+      <span class="muted">FastAPI · Jinja2 · PostgreSQL + pgvector · Redis · ClamAV</span>
+    </div>
+  </footer>
+
+  {# Every script needs the per-request nonce (strict CSP: 'nonce-…' 'strict-dynamic').
+     The Content-Security-Policy header only lets a <script> run if its nonce attribute matches
+     the random value sent with this very response, so a script tag an attacker manages to
+     inject is blocked. That applies to src= scripts too, and it is also why there are no
+     inline onclick="..." handlers: app.js attaches all behavior. 'strict-dynamic' trusts
+     scripts that a nonce-carrying script loads itself. defer: run after the HTML is parsed. #}
+  <script src="{{ static('js/app.js') }}" nonce="{{ csp_nonce }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

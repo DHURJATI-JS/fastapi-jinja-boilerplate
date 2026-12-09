@@ -1,0 +1,9 @@
+# Local EmbeddingGemma embeddings (EMBEDDINGS_BACKEND=local, the default).
+# Not needed when EMBEDDINGS_BACKEND=openai (e.g. Ollama "embeddinggemma") or hash.
+#
+# On Linux install the CPU-only torch wheel first (the default wheel bundles CUDA, ~2.5 GB):
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# install.sh does this for you (pass --gpu to keep the CUDA build).
+sentence-transformers>=6.3,<7
+transformers>=5.27,<6
+torch>=2.15

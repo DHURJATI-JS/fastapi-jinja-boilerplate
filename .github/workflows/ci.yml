@@ -1,0 +1,146 @@
+# Four jobs that run in parallel:
+#   lint         ruff
+#   unit         pytest on Python 3.11 - 3.14, no external services
+#   integration  pytest against real PostgreSQL + pgvector, Redis and ClamAV containers
+#   docker       the image builds and its /healthz answers
+name: CI
+
+# On every push to main, on every pull request, and by hand (Actions tab -> Run workflow).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The job token may only read the repository: no job needs to write anything.
+permissions:
+  contents: read
+
+# A new push cancels the CI run that is still going for the same branch or pull request.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# UV_SYSTEM_PYTHON=0: uv installs into the .venv, never into the runner's system Python.
+# PYTHONUTF8=1: Python reads and writes UTF-8 whatever the runner's locale is.
+env:
+  UV_SYSTEM_PYTHON: "0"
+  PYTHONUTF8: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      # uvx runs ruff in a throwaway environment: the project's dependencies are not needed.
+      - name: Ruff (same version range as requirements-dev.txt)
+        run: uvx --from "ruff>=0.17,<0.18" ruff check .
+
+  unit:
+    name: unit tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    # One job per Python version. fail-fast: false lets the other versions finish when one
+    # fails, so a single run shows every version that breaks.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Install dependencies
+        run: |
+          uv venv --python ${{ matrix.python }} .venv
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
+      # Tests that need PostgreSQL, Redis or ClamAV skip themselves: no TEST_* variables here.
+      - name: Pytest (SQLite + fakes, no external services)
+        run: .venv/bin/python -m pytest -q
+
+  integration:
+    name: integration tests (PostgreSQL + pgvector, Redis, ClamAV)
+    runs-on: ubuntu-latest
+    # Service containers start before the steps, and the steps only begin once every
+    # --health-cmd passes. ports: publishes them on the runner, so tests use 127.0.0.1.
+    # The images match docker-compose.yml.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d app"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      clamav:
+        image: clamav/clamav:1.5
+        env:
+          CLAMAV_NO_FRESHCLAMD: "true"  # deterministic: use the signatures baked into the image
+        ports: ["3310:3310"]
+        # clamd needs a while to load its signatures: 30 s grace, then up to 40 checks 5 s apart.
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 5s --health-timeout 10s --health-retries 40 --health-start-period 30s
+    # These variables switch the integration tests on (see tests/conftest.py).
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://app:app@127.0.0.1:5432/app
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
+      TEST_CLAMAV: 127.0.0.1:3310
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
+      # The real migrations on an empty database (init-db = pgvector extension + alembic
+      # upgrade head). ENV_FILE names a file that does not exist, so no .env is read and the
+      # settings come only from these variables.
+      - name: Migrations apply cleanly
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          ENV_FILE: /nonexistent/.env
+        run: .venv/bin/python manage.py init-db
+      - name: Pytest (live services)
+        run: .venv/bin/python -m pytest -q
+
+  docker:
+    name: docker image builds and starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # load: true puts the image into the runner's Docker so the next step can run it;
+      # nothing is pushed to a registry.
+      - name: Build (without the ML extras to keep CI fast)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: fastapi-boilerplate:ci
+          build-args: INSTALL_ML=false
+      # Starts the image with no backing services: SQLite, Redis and ClamAV off, hash
+      # embeddings. DB_AUTO_CREATE creates the tables because the image's command does not
+      # run migrations. Polls /healthz for up to a minute; on failure prints the container log.
+      - name: Smoke test /healthz
+        run: |
+          docker run -d --name app -p 127.0.0.1:8000:8000 \
+            -e APP_ENV=development -e DB_AUTO_CREATE=true \
+            -e DATABASE_URL=sqlite+aiosqlite:////tmp/app.db \
+            -e REDIS_ENABLED=false -e CLAMAV_ENABLED=false -e EMBEDDINGS_BACKEND=hash \
+            fastapi-boilerplate:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/healthz && exit 0
+            sleep 2
+          done
+          docker logs app
+          exit 1

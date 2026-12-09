@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets / local config
+# .env holds SECRET_KEY and passwords: never commit it. The template .env.example stays tracked.
+.env
+.env.*
+!.env.example
+
+# AI models - downloaded on demand, never committed (they are hundreds of MB to GBs).
+# EmbeddingGemma is fetched on first use (or at startup with EMBEDDINGS_PRELOAD=true) into
+# the Hugging Face cache: ~/.cache/huggingface outside the project, or the "hfcache" volume
+# in Docker. These patterns also cover models kept inside the project: a project-local
+# HF_HOME / cache folder, saved copies (SentenceTransformer.save()), GGUF files for
+# llama.cpp, ONNX exports and raw weight files.
+# Folder names start with "/" so they only match at the project root: a bare "models/" would
+# also hide app/models/ (the database models - code that must be committed).
+/models/
+/model_cache/
+/hf_cache/
+/.hf_cache/
+/huggingface/
+/saved_model/
+*.safetensors
+*.gguf
+*.ggml
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.h5
+*.tflite
+*.incomplete
+
+# Runtime data
+# .cache/ = minified JS/CSS (MINIFY_CACHE_DIR), storage/ = private uploads (UPLOAD_DIR),
+# *.db / *.sqlite3 = local SQLite databases. Unlike in .dockerignore, a pattern without a
+# "/" in the middle matches at any depth here.
+.cache/
+storage/
+*.db
+*.sqlite3
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

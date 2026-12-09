@@ -1,0 +1,62 @@
+{#
+  Dashboard - GET /dashboard (route "dashboard" in app/routers/dashboard.py). Login required:
+  visitors are redirected to the login page (CurrentUser dependency).
+  Context from the route:
+    title      "Dashboard"
+    user       the logged-in User row: the full model, unlike the default `current_user`,
+               which only has id and email
+    previous_login_at  datetime (UTC) of the login before the current one, or None (first
+               login, or signed up in this session); saved in the session by the login route
+    uploads    the user's 10 newest Upload rows
+    documents  the user's 10 newest Document rows
+    status     {"database": True, "redis": False, ...}: one entry per enabled service, from
+               service_status() in app/services/health.py (cached for 15 s)
+#}
+{% extends "base.html" %}
+
+{% block content %}
+<section class="card">
+  <h1>Dashboard</h1>
+  {# The *previous* login, not the current one: a time the user does not recognise is a sign
+     that somebody else used the account. #}
+  <p>Signed in as <strong>{{ user.email }}</strong>{% if previous_login_at %} · previous login {{ previous_login_at.strftime("%Y-%m-%d %H:%M") }} UTC{% endif %}.</p>
+</section>
+
+<section class="grid">
+  <article class="card">
+    <h3>Your uploads</h3>
+    {# Downloads go through the app (owner-only, always as an attachment), never through a
+       static URL. scan_result is "clean" or "not-scanned" (ClamAV disabled). #}
+    {% if uploads %}
+      <ul class="plain list">
+        {% for item in uploads %}
+          <li>
+            {# Plain text when the uploads router is excluded (AUTOLOAD_EXCLUDE): no empty link. #}
+            {% if has_route('download_upload') %}<a href="{{ url_path('download_upload', upload_id=item.id) }}">{{ item.original_name }}</a>{% else %}{{ item.original_name }}{% endif %}
+            <span class="badge">{{ item.scan_result }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Nothing uploaded yet.{% if has_route('uploads_page') %} <a href="{{ url_path('uploads_page') }}">Upload a file</a>.{% endif %}</p>
+    {% endif %}
+  </article>
+  <article class="card">
+    <h3>Your documents</h3>
+    {% if documents %}
+      <ul class="plain list">{% for doc in documents %}<li>{{ doc.title }}</li>{% endfor %}</ul>
+    {% else %}
+      <p class="muted">No documents yet.{% if has_route('search_page') %} <a href="{{ url_path('search_page') }}">Add one</a>.{% endif %}</p>
+    {% endif %}
+  </article>
+  <article class="card">
+    <h3>Service status</h3>
+    {# Disabled services (e.g. REDIS_ENABLED=false) are not in `status` at all. #}
+    <ul class="plain list">
+      {% for name, ok in status.items() %}
+        <li>{{ name }} <span class="badge {{ 'badge-ok' if ok else 'badge-off' }}">{{ "up" if ok else "down / off" }}</span></li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

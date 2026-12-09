@@ -1,0 +1,162 @@
+# Backing services for local development:   docker compose up -d
+# Everything incl. the app in a container:  docker compose --profile app up -d --build
+#
+# Ports are published on 127.0.0.1 only. Values come from .env (COMPOSE_PROJECT_NAME,
+# POSTGRES_*, *_PORT, ...); the defaults below match .env.example.
+# Why 127.0.0.1: the services are then reachable from this machine only, never from the
+# network. Docker's published ports can bypass host firewalls such as ufw, Redis and clamd
+# have no password, and the database password defaults to "app".
+# ${NAME:-default} means: NAME from .env or the shell, else the default.
+# Note: compose interpolates "$" in .env values - keep passwords URL-safe without "$"
+# (the installer generates such passwords).
+
+services:
+  # PostgreSQL 17 with the pgvector extension (vector type + HNSW indexes).
+  db:
+    image: pgvector/pgvector:pg17
+    # Restart after a crash or a Docker restart, unless you stopped the service yourself.
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      # Only used when the data volume is created: changing it later needs `down -v`.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    # "host address:host port:container port". The app on your machine connects to
+    # 127.0.0.1:POSTGRES_PORT.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    # A named volume (listed at the bottom): the data survives `docker compose down`.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # "healthy" once Postgres accepts connections; the app service waits for that.
+    # $$ keeps compose from filling in the variables: the container's shell expands them
+    # when the check runs.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Redis: cache (@cached) + rate-limit counters shared by all app workers.
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # Persist to the redisdata volume (an append-only log of every write, plus a snapshot
+    # every 60 s when at least 1000 keys changed): cache and rate-limit counters survive
+    # a restart.
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ClamAV daemon that scans every upload (app/services/clamav.py).
+  clamav:
+    # Signature databases are baked into the image (works offline); freshclam keeps them
+    # current in the named volume. clamd needs ~1.1 GB RAM (peaks ~2 GB while reloading).
+    image: clamav/clamav:1.5
+    restart: unless-stopped
+    # The image's entrypoint writes each CLAMD_CONF_<Option> variable into clamd.conf as
+    # "<Option> <value>". StreamMaxLength is the largest file clamd accepts for a scan. Keep
+    # CLAMAV_MAX_STREAM_MB in .env equal to it (the app then refuses bigger files itself,
+    # with a 413) and MAX_UPLOAD_SIZE_MB at or below it.
+    environment:
+      CLAMD_CONF_StreamMaxLength: "100M"           # keep == CLAMAV_MAX_STREAM_MB in .env
+      CLAMD_CONF_AlertExceedsMax: "yes"            # report un-scannable (too big/deep) content as FOUND
+      CLAMD_CONF_AlertEncryptedArchive: "yes"      # password-protected archives cannot be scanned: reject
+      CLAMD_CONF_EnableShutdownCommand: "no"       # TCP clients must not be able to stop clamd
+      # CLAMAV_NO_FRESHCLAMD: "true"               # CI / air-gapped: use the baked-in signatures only
+    ports:
+      - "127.0.0.1:${CLAMAV_PORT:-3310}:3310"
+    volumes:
+      - clamavdb:/var/lib/clamav
+    # clamdcheck.sh (part of the image) checks that clamd answers. Loading the signatures
+    # takes a minute or two: failures during start_period do not count, and meanwhile the
+    # check runs every start_interval (5 s, Docker Engine 25+) instead of every 30 s.
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
+    # Hard memory cap with headroom above the ~2 GB peak, so a signature reload is not
+    # killed for lack of memory. Docker Desktop's VM needs at least this much RAM as well.
+    mem_limit: 3g
+
+  # The app itself (optional profile). Runs migrations, then uvicorn as PID 1.
+  app:
+    # A service with a profile only starts when the profile is selected (--profile app).
+    # Plain `docker compose up -d` therefore starts just db, redis and clamav, for running
+    # the app from your virtualenv (run.sh / run.bat).
+    profiles: ["app"]
+    # Built from the Dockerfile in this folder. INSTALL_ML=false leaves out torch and
+    # sentence-transformers: a much smaller image (then use EMBEDDINGS_BACKEND=openai or hash).
+    build:
+      context: .
+      args:
+        INSTALL_ML: ${INSTALL_ML:-true}
+    # Your .env is passed into the container when it exists (required: false needs Compose
+    # 2.24+). The environment: values below win over it, because inside the container the
+    # other services are reached by their service names, not through 127.0.0.1.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Listen on every interface inside the container, or the published port cannot reach
+      # uvicorn. On your machine the port is still bound to 127.0.0.1 only (ports: below).
+      HOST: 0.0.0.0
+      PORT: "8000"
+      # db, redis and clamav are host names on the compose network, and these are the
+      # containers' own ports, not the *_PORT values published on your machine.
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379/0
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      UPLOAD_DIR: /app/storage/uploads
+      # Requests reach the app through Docker's network: trust X-Forwarded-For from it so
+      # rate limits see real client IPs (put your reverse proxy on this network).
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS_DOCKER:-172.16.0.0/12}
+      # 127.0.0.1/localhost in LLM_BASE_URL (e.g. Ollama on your machine) is rewritten to
+      # this host name; hosted gateways (OpenAI, OpenRouter...) are used unchanged.
+      CONTAINER_HOST_GATEWAY: host.docker.internal
+    # Replaces the Dockerfile's CMD. init-db (pgvector extension + Alembic migrations) runs on
+    # every start and changes nothing when the schema is already up to date; the server
+    # only starts if it succeeds (&&).
+    # `exec` makes uvicorn PID 1, so `docker stop` triggers a graceful shutdown.
+    command: ["sh", "-c", "python manage.py init-db && exec python manage.py run --host 0.0.0.0 --port 8000 --no-reload"]
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    # media = public static files, storage = private uploads, hfcache = downloaded models
+    volumes:
+      - media:/app/media
+      - storage:/app/storage
+      - hfcache:/home/appuser/.cache/huggingface
+    # Makes host.docker.internal point to your machine on Linux too (Docker Desktop already
+    # provides it), e.g. to reach an Ollama server running outside Docker.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Start only after the healthchecks above pass: init-db then finds a ready database, and
+    # uploads do not fail while ClamAV is still loading its signatures.
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+
+# Named volumes, managed by Docker. They survive `docker compose down`;
+# `docker compose down -v` deletes them together with all data in them.
+volumes:
+  pgdata:
+  redisdata:
+  clamavdb:
+  media:
+  storage:
+  hfcache:

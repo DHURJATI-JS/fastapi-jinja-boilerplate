@@ -1,0 +1,67 @@
+{#
+  Home page - GET / (route "home" in app/routers/home.py).
+  Context from the route:
+    title     "Home"
+    features  list of {"title": ..., "text": ...} dicts, one card each (FEATURES in home.py)
+  The last card is a live demo of the default context: the raw `args` next to the filtered
+  `params`, plus `static_urls` ({folder name: URL prefix} of every static folder).
+#}
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <h1>{{ app_name }}</h1>
+  <p class="lead">A batteries-included FastAPI + Jinja2 starter: secure by default, auto-wired, one-click install.</p>
+  <div class="actions">
+    {# Logged in: a dashboard link. Visitors: sign-up and log-in buttons. has_route() drops the
+       buttons when the dashboard or auth router is excluded. #}
+    {% if current_user and has_route('dashboard') %}
+      <a class="button" href="{{ url_path('dashboard') }}">Open dashboard</a>
+    {% elif not current_user and has_route('register_page') %}
+      <a class="button" href="{{ url_path('register_page') }}">Create an account</a>
+      <a class="button button-ghost" href="{{ url_path('login_page') }}">Log in</a>
+    {% endif %}
+  </div>
+</section>
+
+<section class="grid">
+  {% for feature in features %}
+    <article class="card">
+      <h3>{{ feature.title }}</h3>
+      <p>{{ feature.text }}</p>
+    </article>
+  {% endfor %}
+</section>
+
+{# Demo of the two views of the URL parameters that every template gets:
+     args    request.query_params exactly as sent; a multi-dict, so ?page=2&page=3 keeps both
+             values (multi_items() lists each pair). Printing it is still safe: autoescaping
+             turns <script> into harmless text.
+     params  path + query parameters filtered first (app/core/url_params.py): HTML characters,
+             "../" and drive letters, javascript: URLs and keys like "password"
+             (URL_PARAM_BLOCKLIST) are removed.
+   The demo link below deliberately carries such values. #}
+<section class="card">
+  <h2>URL parameters → template</h2>
+  <p class="muted">
+    Every template receives the raw request arguments as-is (<code>args</code>, <code>path_params</code>)
+    and a filtered copy (<code>params</code>). Try
+    <a href="{{ url_path('home') }}?name=%3Cscript%3Ealert(1)%3C%2Fscript%3E&amp;file=..%2F..%2Fetc%2Fpasswd&amp;page=2">this link</a>.
+  </p>
+  {# Inside <pre> every space and line break is displayed: the for/else loops below are laid
+     out on purpose (one "key = value" line per item), so do not re-indent them. #}
+  <div class="two-col">
+    <div>
+      <h4>args (raw, still auto-escaped on output)</h4>
+      <pre>{% for key, value in args.multi_items() %}{{ key }} = {{ value }}
+{% else %}(no query string){% endfor %}</pre>
+    </div>
+    <div>
+      <h4>params (filtered first)</h4>
+      <pre>{% for key, value in params.items() %}{{ key }} = {{ value }}
+{% else %}(nothing){% endfor %}</pre>
+    </div>
+  </div>
+  <p class="muted">Static folders available to templates: {% for name, url in static_urls.items() %}<code>{{ name }} → {{ url }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+</section>
+{% endblock %}

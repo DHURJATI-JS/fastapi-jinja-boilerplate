@@ -1,0 +1,35 @@
+{#
+  AI chat - GET /ai/chat (route "chat_page" in app/routers/ai.py). Login required.
+  Context from the route:
+    title          "AI chat"
+    model          LLM_MODEL
+    base_url_host  only the host[:port] of LLM_BASE_URL, so credentials in the URL are never shown
+    llm_enabled    False when LLM_ENABLED=false
+  There is no <script> in this page: app.js looks for #chat-form, sends each message as JSON
+  to data-endpoint (POST /ai/chat/stream, route "chat_stream") and streams the reply into
+  #chat-log. Keep the ids chat-log, chat-form and chat-input: app.js finds the elements by them.
+#}
+{% extends "base.html" %}
+
+{% block content %}
+<section class="card chat">
+  <h1>AI chat</h1>
+  <p class="muted">Streams from any OpenAI-compatible gateway · model <code>{{ model }}</code> at <code>{{ base_url_host }}</code>.</p>
+  {# No role="status" here, so app.js does not fade this warning out like a flash message. #}
+  {% if not llm_enabled %}
+    <div class="flash flash-warning">The LLM gateway is disabled (<code>LLM_ENABLED=false</code>).</div>
+  {% endif %}
+  {# aria-live="polite": screen readers announce new messages as they are added. #}
+  <div id="chat-log" class="chat-log" aria-live="polite"></div>
+  {# app.js stops the normal submit and sends a fetch() instead; its fetch wrapper adds the CSRF
+     header (token from csrf_meta() in base.html). The endpoint URL reaches app.js through a
+     data- attribute, so no inline script is needed. method="post" only matters when app.js did
+     not load: the browser then posts (rejected without a CSRF token) instead of sending a GET
+     that would put the message into the URL, the browser history and the server logs. #}
+  <noscript><p class="muted">The chat needs JavaScript.</p></noscript>
+  <form id="chat-form" class="row" method="post" data-endpoint="{{ url_path('chat_stream') }}">
+    <input id="chat-input" name="message" autocomplete="off" placeholder="Say something…" maxlength="4000" required aria-label="Message">
+    <button type="submit" class="button">Send</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,28 @@
+{#
+  Error page for browsers: 404, 403 (e.g. a failed CSRF check), 413, 422, 429, 500... No route
+  renders it: error_response() in app/core/errors.py does. It is called by the exception
+  handlers in that file, the rate-limit handler (app/core/rate_limit.py), the body-size limit
+  (app/middleware/body_limit.py) and the login route. API clients (/api/... paths or JSON
+  requests) get {"detail": ...} JSON instead.
+  Context:
+    status_code  the HTTP status code
+    title        short name of the status, e.g. "Page not found" (TITLES in errors.py)
+    message      text that is safe to show; never internal error details
+    retry_after  seconds to wait for a 429 "Too many requests", otherwise None
+  Keep it simple: it is also used for 500 errors, when parts of the app may be broken. If it
+  cannot be rendered, error_response() falls back to a plain-text response.
+#}
+{% extends "base.html" %}
+
+{# Overrides base.html's title block: the tab shows e.g. "404 Page not found · <app name>". #}
+{% block title %}{{ status_code }} {{ title }}{% endblock %}
+
+{% block content %}
+<section class="narrow card error-page">
+  <p class="error-code">{{ status_code }}</p>
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  {% if retry_after %}<p class="muted">You can try again in {{ retry_after }} seconds.</p>{% endif %}
+  <p><a class="button" href="{{ url_path('home') }}">Back to the home page</a></p>
+</section>
+{% endblock %}
