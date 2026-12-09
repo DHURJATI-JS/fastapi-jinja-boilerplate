@@ -5,7 +5,7 @@
 # Keep the "# syntax=" line above as the very first line: BuildKit only reads such parser
 # directives at the top of the file.
 # Debian "slim" Python base image. Dependabot proposes newer tags (.github/dependabot.yml).
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # PYTHONDONTWRITEBYTECODE: no .pyc files (the code folder is read-only for the app anyway).
 # PYTHONUNBUFFERED: log lines show up in `docker logs` immediately.
