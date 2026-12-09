@@ -316,6 +316,12 @@ CI (`.github/workflows/ci.yml`) runs lint, the unit tests on Python 3.11–3.14,
 
 ---
 
+## License
+
+Copyright © 2026 Dhurjati Sharma. Released under the [MIT License](LICENSE), with no warranty and no liability: read the disclaimer below before you use it.
+
+---
+
 ## Disclaimer
 
 This software is provided **"as is", without warranty of any kind**, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and non-infringement. **In no event shall the authors or contributors be liable** for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection with the software or its use. This includes, for example, data loss, security breaches, service outages, costs of third-party services and any consequential damages.
